@@ -6,6 +6,10 @@ The system intelligently routes and synthesizes queries across two distinct grou
 1. **Private Pokémon Datastore (RAG)**: Official Pokédex base stats, types, abilities, moves, and evolutions.
 2. **Google Search (Live Web)**: Real-time tournament results, game patch notes, competitive tier lists, and general current events.
 
+## Case Study Example
+This particular case study covers searching for Pokemon information that you may find in places like a "Pokedex". 
+This is useful for professional Nuzlocke and Championship Tournament players. Such a tool could be used to quickly prompt mid-gameplay for Pokemon information that may change the outcome of an entire Nuzlocke run or tournament match.
+
 ---
 
 ## Architecture Overview
