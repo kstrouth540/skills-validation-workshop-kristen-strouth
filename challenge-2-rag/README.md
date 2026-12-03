@@ -10,6 +10,8 @@ The system intelligently routes and synthesizes queries across two distinct grou
 This particular case study covers searching for Pokemon information that you may find in places like a "Pokedex". 
 This is useful for professional Nuzlocke and Championship Tournament players. Such a tool could be used to quickly prompt mid-gameplay for Pokemon information that may change the outcome of an entire Nuzlocke run or tournament match.
 
+Data for the poke-api-rag-ds_1796317562828 comes from the pokeapi github repo: https://github.com/PokeAPI/pokeapi/tree/master/data/v2/csv
+
 ---
 
 ## Architecture Overview
@@ -82,7 +84,7 @@ The datastore resource path is constructed dynamically from `.env`:
 
 ```ini
 GOOGLE_GENAI_USE_VERTEXAI=True
-GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-01-50e3556b858f
+GOOGLE_CLOUD_PROJECT=<PROJECT ID>
 GOOGLE_CLOUD_LOCATION=global
 DATA_STORE_ID=poke-api-rag-ds_1796317562828
 DATA_STORE_LOCATION=global
