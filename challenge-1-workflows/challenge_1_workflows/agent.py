@@ -73,6 +73,7 @@ Guidelines for your response:
 3. If handling a follow-up turn where the user asked for revisions or deemed the output inadequate, adjust the response according to the user's specific feedback and instructions.
 4. Always conclude your response by politely asking the user whether the response is adequate or if they would like anything refined or changed.""",
     output_key="final_response",
+    disallow_transfer_to_parent=True,
 )
 
 # 4. Sequential Research Pipeline
