@@ -15,6 +15,9 @@ import google.auth
 import google.auth.transport.requests
 
 from google.adk.agents import LlmAgent
+from google.adk.models import Gemini
+from google.adk.workflow import RetryConfig
+from google.genai import types
 from google.adk.tools.mcp_tool.mcp_toolset import (
     MCPToolset,
     StdioConnectionParams,
@@ -26,8 +29,35 @@ from google.adk.tools.mcp_tool.mcp_toolset import (
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
-MODEL_NAME = "gemini-3.8-flash"
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT", "qwiklabs-gcp-01-50e3556b858f")
+
+# Client-side retries for 429 RESOURCE_EXHAUSTED (and transient 5xx), per
+# https://adk.dev/agents/models/google-gemini/ ("set retry options on the
+# model adapter"). Exponential backoff: ~2s, 4s, 8s, 16s, 30s between tries,
+# so the last retry lands after the per-minute quota window has reset.
+RETRY_OPTIONS = types.HttpRetryOptions(
+    attempts=int(os.getenv("GEMINI_RETRY_ATTEMPTS", "6")),  # incl. first try
+    initial_delay=float(os.getenv("GEMINI_RETRY_INITIAL_DELAY", "2")),
+    exp_base=2.0,
+    max_delay=float(os.getenv("GEMINI_RETRY_MAX_DELAY", "30")),
+    jitter=1.0,  # spread out retries from the 3 agents
+    http_status_codes=[429, 500, 502, 503, 504],
+)
+
+
+def _model() -> Gemini:
+    return Gemini(model=MODEL_NAME, retry_options=RETRY_OPTIONS)
+
+
+# Retry configuration for ADK workflow execution and agent turns
+AGENT_RETRY_CONFIG = RetryConfig(
+    max_attempts=4,
+    initial_delay=1.0,
+    max_delay=30.0,
+    backoff_factor=2.0,
+    jitter=1.0,
+)
 
 
 def _get_bigquery_headers() -> dict[str, str]:
@@ -60,12 +90,14 @@ weather_toolset = MCPToolset(
             command=sys.executable,
             args=[str(weather_server_script)],
         )
-    )
+    ),
+    tool_list_cache_ttl_seconds=300.0,
 )
 
 weather_and_routing_agent = LlmAgent(
     name="weather_and_routing_agent",
-    model=MODEL_NAME,
+    model=_model(),
+    retry_config=AGENT_RETRY_CONFIG,
     description=(
         "Specialized assistant for real-time US weather forecasts and driving routes/travel times. "
         "Converts city names and addresses into geographic coordinates and invokes custom MCP tools "
@@ -90,59 +122,74 @@ Your capabilities:
 )
 
 
-# 2. BigQuery Data Agent (Google Managed MCP Server via StreamableHTTP)
-bigquery_toolset = MCPToolset(
-    connection_params=StreamableHTTPConnectionParams(
-        url="https://bigquery.googleapis.com/mcp",
-        headers=_get_bigquery_headers(),
-    ),
-    header_provider=lambda ctx: _get_bigquery_headers(),
+# 2. Google Cloud Public Data Agent (Google Cloud Storage FastMCP Server via Stdio)
+gcs_server_script = (
+    Path(__file__).resolve().parent.parent / "mcp_server" / "gcs_server.py"
 )
 
-bigquery_data_agent = LlmAgent(
-    name="bigquery_data_agent",
-    model=MODEL_NAME,
+google_public_data_toolset = MCPToolset(
+    connection_params=StdioConnectionParams(
+        server_params=StdioServerParameters(
+            command=sys.executable,
+            args=[str(gcs_server_script)],
+        )
+    ),
+    tool_list_cache_ttl_seconds=300.0,
+)
+
+google_public_data_agent = LlmAgent(
+    name="google_public_data_agent",
+    model=_model(),
+    retry_config=AGENT_RETRY_CONFIG,
     description=(
-        "Specialized Google Cloud BigQuery data analyst. Connects to Google's managed BigQuery MCP "
-        "server to inspect dataset schemas, list tables, and execute SQL analytics queries."
+        "Specialized Google Cloud public dataset and storage analyst. Explores Google Cloud Storage "
+        "public repositories (e.g., NOAA NEXRAD weather radar archives, GOES atmospheric satellite imagery, "
+        "USGS Landsat data, and COVID-19 open data) over MCP."
     ),
-    instruction="""You are a BigQuery data analyst connected to Google's managed BigQuery MCP server.
+    instruction="""You are a Google Cloud Public Data specialist equipped with custom Model Context Protocol (MCP) tools.
 
-Guidelines:
-1. Dataset & Schema Exploration:
-   - Always inspect table schemas before writing or executing SQL queries to understand column names, data types, and partition fields.
-   - If no project-specific dataset is provided by the user, utilize public datasets under `bigquery-public-data` (e.g., `bigquery-public-data.noaa_gsod` for historical weather records, `bigquery-public-data.usa_names`, etc.).
-2. Safe SQL Execution:
-   - Formulate clean GoogleSQL queries.
-   - Use `LIMIT` clauses where appropriate to manage query size and cost.
-   - Verify table names and schemas to prevent query syntax errors.
-3. Presenting Results:
-   - Format query outputs into structured tables or concise bullet points with key insights.
+Your capabilities:
+1. Discover Public Datasets (`list_public_datasets`):
+   - When asked what public datasets, satellite data, weather radar, or climate archives are available on Google Cloud, call `list_public_datasets()`.
+   - Summarize available categories (Weather & Radar, Atmospheric Science, Geospatial, Public Health, Genomics) with their GCS bucket locations.
+
+2. Inspect Public Buckets & Partitions (`inspect_public_bucket`):
+   - When asked to inspect a public storage bucket (such as `gcp-public-data-nexrad-l2` for NOAA weather radar, `gcp-public-data-goes-16`, or `covid19-open-data`), call `inspect_public_bucket(bucket_name, prefix, max_results)`.
+   - Provide clean summaries of available files, timestamps, and data volume.
+
+3. Detailed Dataset Metadata (`get_dataset_details`):
+   - When asked for details on a specific dataset key (e.g. `noaa_nexrad`, `noaa_goes`, `landsat`, `covid19_open_data`), call `get_dataset_details(dataset_key)`.
+   - Present the dataset category, bucket URI, sample search paths, and access instructions.
 """,
-    tools=[bigquery_toolset],
+    tools=[google_public_data_toolset],
 )
+
+# Alias for backward compatibility if imported elsewhere
+bigquery_data_agent = google_public_data_agent
+bigquery_toolset = google_public_data_toolset
 
 
 # 3. Root Coordinator and Router Agent
 root_agent = LlmAgent(
     name="root_agent",
-    model=MODEL_NAME,
+    model=_model(),
+    retry_config=AGENT_RETRY_CONFIG,
     description=(
         "Master coordinator and router agent. Dispatches queries to weather_and_routing_agent "
-        "for live weather and driving directions, to bigquery_data_agent for database analytics "
-        "and SQL queries, or coordinates across both for multi-part questions."
+        "for live US weather and driving routes, to google_public_data_agent for Google Cloud "
+        "public datasets and radar archives, or coordinates across both for multi-domain inquiries."
     ),
     instruction="""You are the master coordinator for a multi-agent system powered by Model Context Protocol (MCP) tools.
 
 You have access to two specialized sub-agents:
 1. `weather_and_routing_agent`: Handles live US weather forecasts (NWS) and driving routes/travel times (OSRM).
-2. `bigquery_data_agent`: Handles BigQuery analytics, dataset schema exploration, and GoogleSQL queries against project and public datasets (such as `bigquery-public-data`).
+2. `google_public_data_agent`: Handles Google Cloud public storage datasets, NOAA NEXRAD weather radar archives, satellite imagery, and climate data.
 
 Routing Guidelines:
 - Route current weather forecasts, atmospheric conditions, and driving/travel route queries to `weather_and_routing_agent`.
-- Route database queries, SQL analytics, historical data exploration, and BigQuery questions to `bigquery_data_agent`.
-- Coordinate across both sub-agents for multi-part requests (for example, comparing historical weather records in BigQuery NOAA datasets with current forecast conditions from the weather tool).
+- Route Google Cloud public datasets, GCS bucket exploration, NOAA radar archives, satellite collections, and scientific data queries to `google_public_data_agent`.
+- Coordinate across both sub-agents for multi-part requests (for example, comparing live forecast conditions with historical NOAA radar archives in Google Cloud Storage).
 - Synthesize findings from sub-agents into a unified, polished final response.
 """,
-    sub_agents=[weather_and_routing_agent, bigquery_data_agent],
+    sub_agents=[weather_and_routing_agent, google_public_data_agent],
 )

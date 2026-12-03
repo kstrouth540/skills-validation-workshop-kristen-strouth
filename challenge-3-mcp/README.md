@@ -1,10 +1,10 @@
-# Challenge 3: Multi-Agent MCP System (Weather, Routing & BigQuery)
+# Challenge 3: Multi-Agent MCP System (Weather, Routing & GCS Public Data)
 
-This project implements a multi-agent system powered by the **Model Context Protocol (MCP)** using **Google Agent Development Kit (ADK)** and `gemini-3.8-flash`.
+This project implements a multi-agent system powered by the **Model Context Protocol (MCP)** using **Google Agent Development Kit (ADK)** and `gemini-3.5-flash`.
 
-The system coordinates specialized agents that connect to two distinct MCP servers across different transport layers:
-1. **Local Custom FastMCP Server (`mcp_server/server.py`)** over **stdio transport**.
-2. **Google Managed BigQuery MCP Server (`https://bigquery.googleapis.com/mcp`)** over **Streamable HTTP transport**.
+The system coordinates specialized sub-agents connected to two distinct Model Context Protocol (MCP) servers:
+1. **Local Custom FastMCP Server (`mcp_server/server.py`)**: Provides live US weather forecasts (NWS) and driving directions (OSRM) over **stdio transport**.
+2. **Google Cloud Storage (GCS) Public Datasets FastMCP Server (`mcp_server/gcs_server.py`)**: Provides out-of-the-box access to Google Cloud public data repositories (NOAA NEXRAD weather radar archives, GOES satellite imagery, USGS Landsat, and public health datasets) over **stdio transport**, using Google Application Default Credentials / anonymous public bucket access without requiring user-supplied data or incurring quota exhaustion.
 
 ---
 
@@ -20,22 +20,22 @@ The system coordinates specialized agents that connect to two distinct MCP serve
                     | (sub_agents)                                | (sub_agents)
                     v                                             v
 +-----------------------------------+           +-----------------------------------+
-|     weather_and_routing_agent     |           |        bigquery_data_agent        |
-|             (LlmAgent)            |           |            (LlmAgent)             |
+|     weather_and_routing_agent     |           |     google_public_data_agent      |
+|             (LlmAgent)            |           |             (LlmAgent)            |
 +-----------------+-----------------+           +-----------------+-----------------+
                   |                                               |
-                  | (StdioConnectionParams)                       | (StreamableHTTPConnectionParams)
+                  | (StdioConnectionParams)                       | (StdioConnectionParams)
                   v                                               v
    +------------------------------+                +------------------------------+
-   |  Local FastMCP Server        |                | Google Managed BigQuery MCP  |
-   |  (mcp_server/server.py)      |                | (bigquery.googleapis.com/mcp)|
-   +--------------+---------------+                +------------------------------+
+   |  Local Weather FastMCP Server|                |  GCS Public Data FastMCP     |
+   |  (mcp_server/server.py)      |                |  (mcp_server/gcs_server.py)  |
+   +--------------+---------------+                +--------------+---------------+
                   |                                               |
       +-----------+-----------+                      +------------+------------+
       |                       |                      |            |            |
       v                       v                      v            v            v
-[get_weather_forecast]  [get_routing_directions] [list_dataset_ids] [get_table_info] [execute_sql_readonly]
-  (api.weather.gov)       (project-osrm.org)       (BigQuery Datasets & Public Data Tables)
+[get_weather_forecast]  [get_routing_directions] [list_public_datasets] [inspect_public_bucket] [get_dataset_details]
+  (api.weather.gov)       (project-osrm.org)       (gs://gcp-public-data-*) (gcs storage API)  (Dataset catalog)
 ```
 
 ---
@@ -44,30 +44,27 @@ The system coordinates specialized agents that connect to two distinct MCP serve
 
 ### 1. Local Custom FastMCP Server (`mcp_server/server.py`)
 - **Transport**: `stdio` (launched as a subprocess via Python `sys.executable`).
-- **Framework**: `mcp.server.fastmcp.FastMCP` (`mcp` library).
+- **Framework**: `mcp.server.fastmcp.FastMCP`.
 - **Available Tools**:
   - `get_weather_forecast(latitude: float, longitude: float) -> str`:
     - Queries the National Weather Service (NWS) API (`https://api.weather.gov/points/{lat},{lon}`).
     - Returns a summary of upcoming forecast periods (temperature, wind, precipitation, and conditions).
-    - Gracefully handles non-US coordinates and HTTP errors.
+    - Gracefully handles non-US coordinates and HTTP errors with retries.
   - `get_routing_directions(start_lon: float, start_lat: float, end_lon: float, end_lat: float) -> str`:
     - Queries the public OSRM routing engine (`http://router.project-osrm.org/route/v1/driving/...`).
     - Returns total distance in miles/km, estimated travel duration in minutes, and step-by-step turn directions.
 
-### 2. Google Managed BigQuery MCP Server
-- **Endpoint**: `https://bigquery.googleapis.com/mcp`
-- **Transport**: `Streamable HTTP` (`StreamableHTTPConnectionParams`).
-- **Authentication**:
-  - OAuth 2.0 Bearer Token obtained dynamically via `google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])`.
-  - Billing / User project header: `x-goog-user-project: <GOOGLE_CLOUD_PROJECT>`.
+### 2. Google Cloud Storage (GCS) Public Datasets FastMCP Server (`mcp_server/gcs_server.py`)
+- **Transport**: `stdio` (launched as a subprocess via Python `sys.executable`).
+- **Framework**: `mcp.server.fastmcp.FastMCP`.
+- **Authentication**: Uses Google Cloud Client Libraries (`google-cloud-storage`) with Application Default Credentials (ADC) or anonymous public bucket access.
 - **Available Tools**:
-  - `list_dataset_ids`: Lists datasets within a project (e.g. `bigquery-public-data` or project datasets).
-  - `get_dataset_info`: Inspects dataset metadata and location.
-  - `list_table_ids`: Lists tables within a dataset.
-  - `get_table_info`: Inspects table schemas, column data types, and partitions.
-  - `execute_sql_readonly`: Executes read-only GoogleSQL analytics queries.
-  - `execute_sql`: Executes GoogleSQL statements.
-  - `get_job` / `get_query_results` / `cancel_job`: Manages asynchronous BigQuery jobs.
+  - `list_public_datasets() -> str`:
+    - Catalog of featured Google Cloud public repositories (NOAA NEXRAD weather radar, GOES satellites, Landsat imagery, COVID-19 open data).
+  - `inspect_public_bucket(bucket_name: str, prefix: str = "", max_results: int = 15) -> str`:
+    - Lists files, object prefixes, size (MB/GB), and modification timestamps for public GCS storage buckets.
+  - `get_dataset_details(dataset_key: str) -> str`:
+    - Returns detailed metadata, bucket structure, and sample query paths for specified dataset keys (`noaa_nexrad`, `noaa_goes`, `landsat`, `covid19_open_data`).
 
 ---
 
@@ -77,9 +74,47 @@ Defined in `challenge_3_mcp/agent.py`:
 
 | Agent | Type | Tools / MCP Connection | Role & Responsibilities |
 |---|---|---|---|
-| `root_agent` | `LlmAgent` | `sub_agents=[weather_and_routing_agent, bigquery_data_agent]` | Master coordinator and router. Analyzes user intent and dispatches queries to the appropriate specialist agent or coordinates multi-part requests. |
+| `root_agent` | `LlmAgent` | `sub_agents=[weather_and_routing_agent, google_public_data_agent]` | Master coordinator and router. Analyzes user intent and dispatches queries to the appropriate specialist agent or coordinates multi-part requests across live weather and historical GCS datasets. |
 | `weather_and_routing_agent` | `LlmAgent` | `MCPToolset` (Stdio: `mcp_server/server.py`) | Real-time weather and travel specialist. Converts location names into geographic coordinates and invokes `get_weather_forecast` or `get_routing_directions`. |
-| `bigquery_data_agent` | `LlmAgent` | `MCPToolset` (Streamable HTTP: `https://bigquery.googleapis.com/mcp`) | BigQuery data analyst. Inspects dataset schemas and executes safe SQL queries across project datasets and `bigquery-public-data`. |
+| `google_public_data_agent` | `LlmAgent` | `MCPToolset` (Stdio: `mcp_server/gcs_server.py`) | Google Cloud public dataset analyst. Explores public GCS repositories (NOAA weather radar archives, satellite imagery, scientific datasets) over MCP. |
+
+*(Note: `bigquery_data_agent` is aliased to `google_public_data_agent` for full backward compatibility).*
+
+---
+
+## Multi-Tier Retry Architecture (429 & Quota Resilience)
+
+To guarantee high availability and prevent transient rate-limiting failures, the system implements a **multi-tier resilience and rate-limit mitigation architecture**:
+
+```
++-----------------------------------------------------------------------------------+
+| 1. Dynamic Tool Caching (tool_list_cache_ttl_seconds = 300.0s)                   |
+|    - Caches MCP tool definitions for 300s to eliminate redundant discovery calls.|
++-----------------------------------------------------------------------------------+
+                                         |
+                                         v
++-----------------------------------------------------------------------------------+
+| 2. Gemini Model Adapter Tier (google.genai.types.HttpRetryOptions)               |
+|    - Intercepts 429 RESOURCE_EXHAUSTED and transient 5xx status codes.            |
+|    - Exponential backoff: ~2s, 4s, 8s, 16s, 30s (total > 60s).                   |
+|    - Configured via: GEMINI_RETRY_ATTEMPTS, GEMINI_RETRY_INITIAL_DELAY, etc.       |
++-----------------------------------------------------------------------------------+
+                                         |
+                                         v
++-----------------------------------------------------------------------------------+
+| 3. ADK Agent Turn Tier (google.adk.workflow.RetryConfig)                          |
+|    - Attached to all agents (max_attempts=4, backoff_factor=2.0, jitter=1.0).     |
+|    - Automatically retries failed agent turns and LLM step executions.            |
++-----------------------------------------------------------------------------------+
+                                         |
+                                         v
++-----------------------------------------------------------------------------------+
+| 4. MCP Tool Layer Tier (_fetch_with_retry in FastMCP)                             |
+|    - Protects downstream REST endpoints (api.weather.gov & OSRM).                 |
+|    - Retries HTTP 429 (Too Many Requests) and 503 (Service Unavailable).          |
+|    - Dynamic 'Retry-After' header support and jitter backoff algorithm.          |
++-----------------------------------------------------------------------------------+
+```
 
 ---
 
@@ -91,53 +126,23 @@ What is the upcoming weather forecast for Blacksburg, VA?
 ```
 *Expected Behavior*: `root_agent` delegates to `weather_and_routing_agent`, which converts Blacksburg, VA to `(37.2296, -80.4139)`, calls `get_weather_forecast`, and summarizes the temperature and upcoming conditions from NWS.
 
-### Route 2: Driving Directions & Travel Duration (FastMCP stdio)
+### Route 2: Driving Directions & Route Details (FastMCP stdio)
 ```text
-Give me driving directions and estimated travel time from Richmond, VA to Blacksburg, VA.
+Get driving directions and travel time from Richmond, VA to Blacksburg, VA.
 ```
-*Expected Behavior*: `root_agent` delegates to `weather_and_routing_agent`, which converts coordinates for Richmond `(-77.4360, 37.5407)` and Blacksburg `(-80.4139, 37.2296)`, calls `get_routing_directions`, and outputs distance (miles/km), duration (minutes), and turn maneuvers.
+*Expected Behavior*: `root_agent` delegates to `weather_and_routing_agent`, which determines start/end coordinates, calls `get_routing_directions`, and outputs distance, duration, and turn steps.
 
-### Route 3: BigQuery Dataset Schema & SQL Analytics (Managed MCP Streamable HTTP)
+### Route 3: Google Cloud Public Dataset Exploration (FastMCP stdio)
 ```text
-Inspect the public datasets available in bigquery-public-data and show me tables in the NOAA GSOD weather dataset.
+Inspect public datasets and weather radar archives available in Google Cloud Storage.
 ```
-*Expected Behavior*: `root_agent` delegates to `bigquery_data_agent`, which invokes `list_dataset_ids` or `get_table_info` against `bigquery.googleapis.com/mcp` and returns dataset schemas and table names.
-
-### Route 4: Cross-Domain Multi-Agent Coordination
-```text
-What is the current weather forecast for Blacksburg, VA, and how does it compare to historical NOAA weather records in BigQuery?
-```
-*Expected Behavior*: `root_agent` coordinates across both `weather_and_routing_agent` (for live NWS forecast) and `bigquery_data_agent` (for historical BigQuery NOAA tables) to deliver a synthesized answer.
+*Expected Behavior*: `root_agent` delegates to `google_public_data_agent`, which invokes `list_public_datasets` or `inspect_public_bucket` to summarize public GCS buckets (NOAA NEXRAD weather radar, GOES satellite imagery, etc.).
 
 ---
 
 ## Verification & Testing
 
-### Running Integration Tests
-Run pytest in `.venv`:
+Run all unit and integration tests:
 ```bash
-# Run multi-agent MCP integration tests
-.venv/bin/pytest tests/test_multi_agent_mcp.py -v
-
-# Run MCP server smoke tests
-.venv/bin/pytest tests/test_custom_mcp.py -v
-
-# Run the complete test suite across all challenges
-.venv/bin/pytest tests/ -v
+.venv/bin/pytest tests/test_gcs_mcp.py tests/test_mcp_agent.py tests/test_multi_agent_mcp.py -v
 ```
-
----
-
-## Interactive Testing via ADK Web UI
-
-To test the agents interactively in your web browser:
-
-1. Launch the ADK web development server from the repository root:
-   ```bash
-   .venv/bin/adk web
-   ```
-2. Open your browser and navigate to:
-   ```
-   http://127.0.0.1:8000
-   ```
-3. In the UI dropdown, select **`challenge_3_mcp`** (or `root_agent`) to interact directly with the multi-agent system.

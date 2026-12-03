@@ -1,5 +1,7 @@
 """FastMCP server exposing weather forecast and driving directions tools over stdio."""
 
+import asyncio
+import random
 import httpx
 from mcp.server.fastmcp import FastMCP
 
@@ -10,6 +12,35 @@ NWS_HEADERS = {
     "User-Agent": "(adk-mcp-weather-router/1.0, contact@example.com)",
     "Accept": "application/geo+json, application/json",
 }
+
+
+async def _fetch_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    max_retries: int = 3,
+    initial_delay: float = 1.0,
+    backoff_factor: float = 2.0,
+    max_delay: float = 15.0,
+) -> httpx.Response:
+    """Fetches a URL with automatic retries for HTTP 429 (Too Many Requests) and 503 (Unavailable).
+
+    Supports 'Retry-After' header parsing and exponential backoff with jitter.
+    """
+    delay = initial_delay
+    for attempt in range(max_retries + 1):
+        resp = await client.get(url)
+        if resp.status_code in (429, 503) and attempt < max_retries:
+            retry_after = resp.headers.get("Retry-After")
+            if retry_after and retry_after.isdigit():
+                wait_time = float(retry_after)
+            else:
+                # Add full jitter (0.8x to 1.2x)
+                wait_time = min(delay * (0.8 + 0.4 * random.random()), max_delay)
+            await asyncio.sleep(wait_time)
+            delay *= backoff_factor
+            continue
+        return resp
+    return resp
 
 
 @mcp.tool()
@@ -27,7 +58,7 @@ async def get_weather_forecast(latitude: float, longitude: float) -> str:
         # Step 1: Query the NWS points endpoint to find grid and forecast URL
         points_url = f"https://api.weather.gov/points/{latitude:.4f},{longitude:.4f}"
         try:
-            points_resp = await client.get(points_url)
+            points_resp = await _fetch_with_retry(client, points_url)
             if points_resp.status_code == 404:
                 return (
                     f"Weather forecast unavailable for coordinates ({latitude}, {longitude}). "
@@ -48,7 +79,7 @@ async def get_weather_forecast(latitude: float, longitude: float) -> str:
             return f"No forecast URL returned by NWS for coordinates ({latitude}, {longitude})."
 
         try:
-            forecast_resp = await client.get(forecast_url)
+            forecast_resp = await _fetch_with_retry(client, forecast_url)
             forecast_resp.raise_for_status()
             forecast_data = forecast_resp.json()
         except httpx.HTTPStatusError as e:
@@ -103,7 +134,7 @@ async def get_routing_directions(
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         try:
-            resp = await client.get(osrm_url)
+            resp = await _fetch_with_retry(client, osrm_url)
             resp.raise_for_status()
             data = resp.json()
         except httpx.HTTPStatusError as e:
