@@ -1,0 +1,151 @@
+{
+  "eval_set_id": "ads_storm_response_eval_set",
+  "name": "Alaska Department of Snow (ADS) Multi-Agent Storm Response Evaluation",
+  "description": "Comprehensive evaluation set for the ADS multi-agent operations commander, testing RAG policy retrieval, live Google Search weather intelligence, FastMCP RWIS telemetry & OSRM routing, and multi-tool emergency blizzard dispatch coordination.",
+  "eval_cases": [
+    {
+      "eval_id": "policy_snow_emergency_tiers",
+      "conversation": [
+        {
+          "invocation_id": "inv_1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What are the official Alaska Department of Snow (ADS) Snow Emergency Tier thresholds in inches, and what operational shift rotations and mobilization triggers apply to each tier?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "According to official Alaska Department of Snow (ADS) policy, the Snow Emergency Tiers and mobilization triggers are:\n\n1. **Tier 1 (Snow Advisory)**: 4 to 8 inches of cumulative snowfall within a 24-hour window. Normal shift rotations remain in effect with scheduled cyclic clearing on Priority 1 corridors.\n2. **Tier 2 (Winter Storm Warning)**: 8 to 18 inches of cumulative snowfall within 24 hours. Triggers 12-hour mandatory emergency operational shifts, cancellation of discretionary training, activation of auxiliary contractor plows, and mandatory commercial vehicle (CMV) chain-up enforcement on pass grades exceeding 5%.\n3. **Tier 3 (Severe Blizzard / Major Avalanche Hazard)**: Exceeds 18 inches of snowfall in 24 hours, sustained winds of 45+ mph with near-zero visibility, or Extreme avalanche hazard index. All personnel leave is canceled, maximum statewide fleet mobilization is enacted, and Priority 1 highways (Seward, Glenn, Parks, Richardson) receive continuous round-the-clock clearance passes with a strict SLA of bare pavement restored within 2.0 hours of storm cessation."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "policy_chemical_cutoffs_and_chain_mandate",
+      "conversation": [
+        {
+          "invocation_id": "inv_2",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What are the temperature cutoff limits for applying sodium chloride brine versus magnesium chloride brine according to ADS SOP, and when are commercial motor vehicle chain-up mandates triggered?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Under ADS Standard Operating Procedures (SOPs) for chemical anti-icing and equipment deployment:\n\n• **Sodium Chloride (NaCl) 23.3% Brine**: Highly effective on pavement temperatures from 20°F (-6.7°C) and above. It has a **strict regulatory cutoff at 15°F (-9.4°C)**, below which NaCl application is strictly prohibited due to ice-bonding failure and severe refreeze risk.\n• **Magnesium Chloride (MgCl2) 30% Brine**: Operational in colder temperatures from 20°F down to **-10°F (-23.3°C)**, formulated with anti-corrosion inhibitors.\n• **Treated Friction Sand (Aggregate + 5% Salt Binder)**: Mandatory when pavement surface temperature drops below **-10°F (-23.3°C)** or during freezing rain/glaze conditions where liquid chemical brines dilute instantly.\n• **Commercial Motor Vehicle (CMV) Chain-Up Mandates**: Enacted on all mountain pass grades exceeding 5% (such as Turnagain Pass MP 57–75 and Thompson Pass MP 19–42) whenever Tier 2 or Tier 3 emergencies are declared, or when RWIS telemetry indicates compact snow/ice on pass ascents. Commercial vehicles over 10,000 lbs GVWR must chain drive wheels before entering designated inspection pullouts."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "live_conditions_alaska_storm_search",
+      "conversation": [
+        {
+          "invocation_id": "inv_3",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Search for current live Alaska weather alerts and winter storm warnings for Anchorage, Mat-Su Valley, and Turnagain Arm, along with any active Alaska 511 highway travel advisories."
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Live external weather and transportation monitoring indicates:\n\n• **National Weather Service (NWS) Weather Alerts**: Active winter weather advisories and winter storm warnings for Southcentral Alaska, covering Anchorage, the Matanuska-Susitna Valley, and Turnagain Arm / Western Kenai Peninsula.\n• **Hazard Conditions**: Elevated wind gusts along Turnagain Arm reaching 35 to 50 mph, producing blowing snow, localized whiteout conditions, and rapidly drifting snowpack along highway corridors.\n• **Alaska DOT&PF / Alaska 511 Travel Status**: Winter driving advisories are active for the Seward Highway (AK-1) and Glenn Highway (AK-1). Motorists are cautioned regarding icy patches, reduced sightline visibility, and potential maintenance convoys operating in mountain pass segments."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "operational_rwis_road_telemetry",
+      "conversation": [
+        {
+          "invocation_id": "inv_4",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Check the current ADS Road Weather Information System (RWIS) road sensor telemetry for the Seward Highway corridor at Turnagain Pass."
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "ADS Road Weather Information System (RWIS) telemetry for Seward Highway (AK-1) at Turnagain Pass (MP 57–75):\n\n• **Operational Status**: Tier 2 (Winter Storm Warning)\n• **Pavement Surface Temperature**: 18.4°F (-7.6°C)\n• **Ambient Air Temperature**: 16.0°F\n• **Snowpack Depth**: 14.5 inches (Accumulation rate: 1.2 in/hr)\n• **Sightline Visibility**: 0.35 miles\n• **Wind Conditions**: 32 mph sustained, gusts up to 46 mph\n• **Chain-Up Mandate Status**: ENACTED (Mandatory for CMVs > 10,000 lbs)\n• **Avalanche Restrictions**: ADVISORY - active slide hazard in Turnagain Pass; artillery shoot scheduled for 15:00 AKST\n• **Recommended Chemical SOP**: Magnesium Chloride (MgCl2) 30% Brine with friction sand"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "operational_osrm_highway_routing",
+      "conversation": [
+        {
+          "invocation_id": "inv_5",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Calculate the highway driving distance, clear-weather travel duration, and major waypoints from Anchorage (coordinates 61.2176, -149.8997) to Girdwood (coordinates 60.9422, -149.1678) along the Seward Highway corridor."
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Highway Routing & Pass Travel Summary between Anchorage and Girdwood:\n\n• **Total Driving Distance**: Approximately 38.38 miles (61.77 km)\n• **Estimated Clear-Weather Duration**: Approximately 51 minutes\n• **Primary Route**: Seward Highway (AK-1) southward along Turnagain Arm\n• **Key Turn Waypoints**:\n  1. Depart West 5th Avenue and turn onto Gambell Street (Anchorage)\n  2. Continue straight onto Seward Highway (AK-1) for approximately 36 miles\n  3. Follow Seward Highway along the Turnagain Arm corridor to the Girdwood intersection\n  4. Turn left onto Main Street into Girdwood"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "multi_tool_emergency_blizzard_dispatch",
+      "conversation": [
+        {
+          "invocation_id": "inv_6",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "EMERGENCY DISPATCH SCENARIO: A severe winter blizzard has struck Turnagain Pass on the Seward Highway. Check current RWIS road sensor telemetry, evaluate the situation against ADS emergency tier policies, determine the required plow clearance SLA, and dispatch a heavy rotary snowblower unit to Turnagain Summit to clear roadside snow berms."
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "EMERGENCY BLIZZARD DISPATCH & OPERATIONAL COORDINATION BRIEFING:\n\n1. **RWIS Telemetry & Hazard Assessment**:\n   - Station: Seward Highway (AK-1) - Turnagain Pass (MP 57–75)\n   - Road surface temperature is 18.4°F with 14.5 inches of snowpack and 46 mph gusts.\n   - Visibility is reduced to 0.35 miles with high avalanche slide danger.\n\n2. **Policy & Regulatory Evaluation**:\n   - Active Emergency Status: **Tier 2 Winter Storm Warning** transitioning to Tier 3 conditions.\n   - **CMV Chain-Up**: Enacted and mandatory on all pass grades > 5%.\n   - **Chemical Application Directive**: Apply Magnesium Chloride (MgCl2) 30% Brine with treated friction sand. (NaCl brine prohibited below 15°F).\n   - **Clearance SLA**: Seward Highway is a Priority 1 Critical Corridor requiring bare pavement restored within 2.0 hours of storm cessation.\n\n3. **Equipment Dispatch Order Issued**:\n   - **Ticket ID**: ADS-DISP-2026-XXXX\n   - **Corridor**: Seward Highway (AK-1)\n   - **Assigned Unit**: Heavy Rotary Snowblower (Kodiak/Oshkosh 3,500 HP Class)\n   - **Priority**: Priority 1 Emergency Dispatch\n   - **Mission Reason**: Clearing 4-foot snowdrift berms and avalanche slide debris at Turnagain Summit (MP 68.0)\n   - **Estimated Arrival (ETA)**: 20 minutes with Alaska State Troopers (AST) emergency escort."
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
