@@ -1,10 +1,12 @@
-# Challenge 3: Multi-Agent MCP System (Weather, Routing & GCS Public Data)
+# Challenge 3: Multi-Agent MCP System (Weather, Routing & Official Pre-Built Git MCP Server)
 
-This project implements a multi-agent system powered by the **Model Context Protocol (MCP)** using **Google Agent Development Kit (ADK)** and `gemini-3.5-flash`.
+This project implements a multi-agent system powered by the **Model Context Protocol (MCP)** using **Google Agent Development Kit (ADK)** and `gemini-2.5-flash`.
 
 The system coordinates specialized sub-agents connected to two distinct Model Context Protocol (MCP) servers:
-1. **Local Custom FastMCP Server (`mcp_server/server.py`)**: Provides live US weather forecasts (NWS) and driving directions (OSRM) over **stdio transport**.
-2. **Google Cloud Storage (GCS) Public Datasets FastMCP Server (`mcp_server/gcs_server.py`)**: Provides out-of-the-box access to Google Cloud public data repositories (NOAA NEXRAD weather radar archives, GOES satellite imagery, USGS Landsat, and public health datasets) over **stdio transport**, using Google Application Default Credentials / anonymous public bucket access without requiring user-supplied data or incurring quota exhaustion.
+1. **Local Custom FastMCP Server (`mcp_server/server.py`)**: A student-authored FastMCP server providing live US weather forecasts (NWS) and driving directions (OSRM) over **stdio transport**.
+2. **Pre-Existing Third-Party MCP Server (`mcp-server-git`)**: An **existing reference MCP server provided by the Model Context Protocol organization** (`github.com/modelcontextprotocol/servers`) distributed on PyPI. It provides out-of-the-box repository inspection, commit logs, file diffs, and branch querying over **stdio transport** without requiring any cloud IAM credentials or API keys.
+
+*(Note: `mcp_server/gcs_server.py` is also preserved in the repository as an additional standalone server for Google Cloud Storage public buckets).*
 
 ---
 
@@ -20,22 +22,22 @@ The system coordinates specialized sub-agents connected to two distinct Model Co
                     | (sub_agents)                                | (sub_agents)
                     v                                             v
 +-----------------------------------+           +-----------------------------------+
-|     weather_and_routing_agent     |           |     google_public_data_agent      |
+|     weather_and_routing_agent     |           |       git_repository_agent        |
 |             (LlmAgent)            |           |             (LlmAgent)            |
 +-----------------+-----------------+           +-----------------+-----------------+
                   |                                               |
                   | (StdioConnectionParams)                       | (StdioConnectionParams)
                   v                                               v
    +------------------------------+                +------------------------------+
-   |  Local Weather FastMCP Server|                |  GCS Public Data FastMCP     |
-   |  (mcp_server/server.py)      |                |  (mcp_server/gcs_server.py)  |
+   |  Local Custom FastMCP Server |                | Official Reference MCP Server|
+   |  (mcp_server/server.py)      |                | (mcp-server-git via uvx/uv)  |
    +--------------+---------------+                +--------------+---------------+
                   |                                               |
       +-----------+-----------+                      +------------+------------+
       |                       |                      |            |            |
       v                       v                      v            v            v
-[get_weather_forecast]  [get_routing_directions] [list_public_datasets] [inspect_public_bucket] [get_dataset_details]
-  (api.weather.gov)       (project-osrm.org)       (gs://gcp-public-data-*) (gcs storage API)  (Dataset catalog)
+[get_weather_forecast]  [get_routing_directions] [git_status]  [git_log]  [git_show / git_diff]
+  (api.weather.gov)       (project-osrm.org)        (Model Context Protocol Organization)
 ```
 
 ---
@@ -54,17 +56,16 @@ The system coordinates specialized sub-agents connected to two distinct Model Co
     - Queries the public OSRM routing engine (`http://router.project-osrm.org/route/v1/driving/...`).
     - Returns total distance in miles/km, estimated travel duration in minutes, and step-by-step turn directions.
 
-### 2. Google Cloud Storage (GCS) Public Datasets FastMCP Server (`mcp_server/gcs_server.py`)
-- **Transport**: `stdio` (launched as a subprocess via Python `sys.executable`).
-- **Framework**: `mcp.server.fastmcp.FastMCP`.
-- **Authentication**: Uses Google Cloud Client Libraries (`google-cloud-storage`) with Application Default Credentials (ADC) or anonymous public bucket access.
+### 2. Pre-Existing Third-Party MCP Server (`mcp-server-git`)
+- **Publisher**: Official reference implementation by the **Model Context Protocol organization** (`github.com/modelcontextprotocol/servers`).
+- **Transport**: `stdio` (executed via `/Users/kristen.strouth/.local/bin/uv run --with mcp-server-git python -m mcp_server_git --repository <repo_root>`).
+- **Authentication**: None required (local repository Git inspection).
 - **Available Tools**:
-  - `list_public_datasets() -> str`:
-    - Catalog of featured Google Cloud public repositories (NOAA NEXRAD weather radar, GOES satellites, Landsat imagery, COVID-19 open data).
-  - `inspect_public_bucket(bucket_name: str, prefix: str = "", max_results: int = 15) -> str`:
-    - Lists files, object prefixes, size (MB/GB), and modification timestamps for public GCS storage buckets.
-  - `get_dataset_details(dataset_key: str) -> str`:
-    - Returns detailed metadata, bucket structure, and sample query paths for specified dataset keys (`noaa_nexrad`, `noaa_goes`, `landsat`, `covid19_open_data`).
+  - `git_status`: Inspects repository branch status and modified/staged files.
+  - `git_log`: Retrieves commit history, author, dates, and commit messages.
+  - `git_show`: Inspects commit details, diffs, and changes for a revision (e.g. `HEAD`).
+  - `git_diff`: Displays unstaged or staged git differences.
+  - `git_branch`: Lists active repository branches.
 
 ---
 
@@ -74,11 +75,11 @@ Defined in `challenge_3_mcp/agent.py`:
 
 | Agent | Type | Tools / MCP Connection | Role & Responsibilities |
 |---|---|---|---|
-| `root_agent` | `LlmAgent` | `sub_agents=[weather_and_routing_agent, google_public_data_agent]` | Master coordinator and router. Analyzes user intent and dispatches queries to the appropriate specialist agent or coordinates multi-part requests across live weather and historical GCS datasets. |
+| `root_agent` | `LlmAgent` | `sub_agents=[weather_and_routing_agent, git_repository_agent]` | Master coordinator and router. Analyzes user intent and dispatches queries to the appropriate specialist agent or coordinates multi-part requests across live weather and repository history. |
 | `weather_and_routing_agent` | `LlmAgent` | `MCPToolset` (Stdio: `mcp_server/server.py`) | Real-time weather and travel specialist. Converts location names into geographic coordinates and invokes `get_weather_forecast` or `get_routing_directions`. |
-| `google_public_data_agent` | `LlmAgent` | `MCPToolset` (Stdio: `mcp_server/gcs_server.py`) | Google Cloud public dataset analyst. Explores public GCS repositories (NOAA weather radar archives, satellite imagery, scientific datasets) over MCP. |
+| `git_repository_agent` | `LlmAgent` | `MCPToolset` (Stdio: `mcp-server-git`) | Repository and version control specialist. Connects directly to the official pre-built `mcp-server-git` to inspect commit logs, branch statuses, and repository revisions. |
 
-*(Note: `bigquery_data_agent` is aliased to `google_public_data_agent` for full backward compatibility).*
+*(Note: `bigquery_data_agent` and `google_public_data_agent` are aliased to `git_repository_agent` for full backward compatibility).*
 
 ---
 
@@ -132,11 +133,17 @@ Get driving directions and travel time from Richmond, VA to Blacksburg, VA.
 ```
 *Expected Behavior*: `root_agent` delegates to `weather_and_routing_agent`, which determines start/end coordinates, calls `get_routing_directions`, and outputs distance, duration, and turn steps.
 
-### Route 3: Google Cloud Public Dataset Exploration (FastMCP stdio)
+### Route 3: Git Repository Inspection (Pre-Existing mcp-server-git)
 ```text
-Inspect public datasets and weather radar archives available in Google Cloud Storage.
+Show me the recent git commit history and repository status for this project.
 ```
-*Expected Behavior*: `root_agent` delegates to `google_public_data_agent`, which invokes `list_public_datasets` or `inspect_public_bucket` to summarize public GCS buckets (NOAA NEXRAD weather radar, GOES satellite imagery, etc.).
+*Expected Behavior*: `root_agent` delegates to `git_repository_agent`, which invokes `git_log` or `git_status` via `mcp-server-git` and returns recent commit hashes, authors, and summaries.
+
+### Route 4: Cross-Domain Multi-Agent Coordination
+```text
+What was our last git commit message, and what is the current weather forecast for Blacksburg, VA?
+```
+*Expected Behavior*: `root_agent` coordinates across both `git_repository_agent` (for git commit history) and `weather_and_routing_agent` (for live NWS forecast) to deliver a synthesized answer.
 
 ---
 
@@ -144,5 +151,5 @@ Inspect public datasets and weather radar archives available in Google Cloud Sto
 
 Run all unit and integration tests:
 ```bash
-.venv/bin/pytest tests/test_gcs_mcp.py tests/test_mcp_agent.py tests/test_multi_agent_mcp.py -v
+.venv/bin/pytest tests/test_custom_mcp.py tests/test_mcp_agent.py tests/test_multi_agent_mcp.py tests/test_gcs_mcp.py -v
 ```

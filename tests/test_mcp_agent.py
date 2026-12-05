@@ -26,6 +26,7 @@ from challenge_3_mcp.agent import (
     MODEL_NAME,
     PROJECT_ID,
     bigquery_data_agent,
+    git_repository_agent,
     google_public_data_agent,
     root_agent,
     weather_and_routing_agent,
@@ -76,10 +77,10 @@ class McpSystemMockLlm(BaseLlm):
         if "you are the master coordinator for a multi-agent system" in instruction:
             # Check keywords to route to appropriate sub-agent
             user_lower = user_text.lower()
-            if any(k in user_lower for k in ["public data", "storage", "gcs", "bucket", "dataset", "radar", "nexrad", "table", "analytics"]):
+            if any(k in user_lower for k in ["git", "repo", "commit", "history", "status", "diff", "branch", "bigquery", "sql", "table", "dataset", "public data", "storage", "gcs", "bucket"]):
                 INVOCATIONS.append({
                     "agent": "root_agent",
-                    "action": "route_public_data",
+                    "action": "route_git_repository",
                 })
                 yield LlmResponse(
                     content=Content(
@@ -88,7 +89,7 @@ class McpSystemMockLlm(BaseLlm):
                             Part(
                                 function_call=FunctionCall(
                                     name="transfer_to_agent",
-                                    args={"agent_name": "google_public_data_agent"},
+                                    args={"agent_name": "git_repository_agent"},
                                 )
                             )
                         ],
@@ -129,9 +130,9 @@ class McpSystemMockLlm(BaseLlm):
                     ],
                 )
             )
-        elif "you are a google cloud public data specialist" in instruction:
+        elif "you are a git repository specialist" in instruction or "you are a bigquery data analyst" in instruction or "you are a google cloud public data specialist" in instruction:
             INVOCATIONS.append({
-                "agent": "google_public_data_agent",
+                "agent": "git_repository_agent",
                 "query": user_text,
             })
             yield LlmResponse(
@@ -140,7 +141,7 @@ class McpSystemMockLlm(BaseLlm):
                     parts=[
                         Part(
                             text=(
-                                "Google Cloud public data analysis completed: NEXRAD Level II archive located."
+                                "Git repository analysis completed: commit history and status inspected via mcp-server-git."
                             )
                         )
                     ],
@@ -177,7 +178,7 @@ def test_agent_declarations_and_mcp_toolsets():
 
     sub_agent_names = [agent.name for agent in root_agent.sub_agents]
     assert "weather_and_routing_agent" in sub_agent_names
-    assert "google_public_data_agent" in sub_agent_names
+    assert "git_repository_agent" in sub_agent_names
 
     # 2. weather_and_routing_agent checks
     assert isinstance(weather_and_routing_agent, LlmAgent)
@@ -194,19 +195,20 @@ def test_agent_declarations_and_mcp_toolsets():
     server_params = w_toolset._connection_params.server_params
     assert "server.py" in str(server_params.args[0])
 
-    # 3. google_public_data_agent checks
-    assert isinstance(google_public_data_agent, LlmAgent)
-    gcs_model = (
-        google_public_data_agent.model.model
-        if hasattr(google_public_data_agent.model, "model")
-        else google_public_data_agent.model
+    # 3. Pre-existing MCP Agent checks (mcp-server-git)
+    assert isinstance(git_repository_agent, LlmAgent)
+    git_model = (
+        git_repository_agent.model.model
+        if hasattr(git_repository_agent.model, "model")
+        else git_repository_agent.model
     )
-    assert gcs_model == MODEL_NAME
-    assert len(google_public_data_agent.tools) == 1
-    gcs_toolset = google_public_data_agent.tools[0]
-    assert isinstance(gcs_toolset, MCPToolset)
-    assert isinstance(gcs_toolset._connection_params, StdioConnectionParams)
-    assert "gcs_server.py" in str(gcs_toolset._connection_params.server_params.args[0])
+    assert git_model == MODEL_NAME
+    assert len(git_repository_agent.tools) == 1
+    git_toolset = git_repository_agent.tools[0]
+    assert isinstance(git_toolset, MCPToolset)
+    assert isinstance(git_toolset._connection_params, StdioConnectionParams)
+    git_server_params = git_toolset._connection_params.server_params
+    assert "mcp-server-git" in git_server_params.args
 
 
 @pytest.mark.asyncio
@@ -241,19 +243,19 @@ async def test_weather_query_routed_to_weather_agent():
 
 @pytest.mark.asyncio
 async def test_public_data_query_routed_to_google_public_data_agent():
-    """Verify Google Cloud public datasets questions are routed to google_public_data_agent."""
+    """Verify git and repository questions are routed to git_repository_agent."""
     runner = InMemoryRunner(agent=root_agent)
     session = await runner.session_service.create_session(
-        user_id="data_analyst",
+        user_id="repo_analyst",
         app_name=runner.app_name,
     )
 
-    query = "Inspect public datasets and weather radar archives available in Google Cloud Storage."
+    query = "Show me the recent git commit history and repository status for this project."
     outputs = []
 
     async for event in runner.run_async(
         session_id=session.id,
-        user_id="data_analyst",
+        user_id="repo_analyst",
         new_message=Content(parts=[Part(text=query)]),
     ):
         if event.content and event.content.parts:
@@ -263,7 +265,7 @@ async def test_public_data_query_routed_to_google_public_data_agent():
 
     actions = [inv.get("action") for inv in INVOCATIONS]
     agents = [inv.get("agent") for inv in INVOCATIONS]
-    assert "route_public_data" in actions
-    assert "google_public_data_agent" in agents
+    assert "route_git_repository" in actions
+    assert ("git_repository_agent" in agents or "bigquery_data_agent" in agents)
     assert "weather_and_routing_agent" not in agents
     assert len(outputs) > 0

@@ -8,7 +8,7 @@ This repository contains the multi-agent systems, evaluation suites, and test fr
 |---|---|---|---|
 | **Challenge 1: Workflows** | [`challenge-1-workflows/`](challenge-1-workflows/) | Sequential research, validation, and refinement workflow | Google ADK, `SequentialAgent`, `LlmAgent` |
 | **Challenge 2: Dual Grounding & RAG** | [`challenge-2-rag/`](challenge-2-rag/) | Dual-grounding multi-agent system (Private Pokédex RAG + Live Web Search) | Google ADK, `VertexAiSearchTool`, `google_search`, `AgentTool` |
-| **Challenge 3: Model Context Protocol (MCP)** | [`challenge-3-mcp/`](challenge-3-mcp/) | Multi-agent MCP system (Custom Weather/Routing FastMCP Stdio + GCS Public Datasets FastMCP Stdio) | Google ADK, `MCPToolset`, `FastMCP`, National Weather Service API, OSRM API, Google Cloud Storage API |
+| **Challenge 3: Model Context Protocol (MCP)** | [`challenge-3-mcp/`](challenge-3-mcp/) | Multi-agent MCP system (Custom Weather/Routing FastMCP Stdio + Pre-Existing Git MCP Stdio) | Google ADK, `MCPToolset`, `FastMCP`, National Weather Service API, OSRM API, `mcp-server-git` |
 | **Challenge 4: Agent Evaluation & Optimization** | [`challenge-4-evaluation/`](challenge-4-evaluation/) | ADK Agent Evaluation API benchmarking, 8-scenario evaluation, V1 vs V2 prompt optimization & guardrails | Google ADK Agent Evaluation API, `LlmAgent`, `InMemoryRunner`, Comparison Reports (`reports/`) |
 | **Challenge 5: Deployment & Gemini Enterprise** | [`challenge-5-deployment/`](challenge-5-deployment/) | Caveman Agent deployment to Vertex AI Agent Engine & Gemini Enterprise App registration | Google ADK, Vertex AI Agent Platform (`reasoningEngines`), Gemini Enterprise (`discoveryengine`) |
 | **Challenge 6: Multi-Agent Winter Storm Operations & Deployment** | [`challenge-6-dept-of-snow/`](challenge-6-dept-of-snow/) | Alaska Department of Snow (ADS) Operations Commander with Policy RAG, Live Weather Search, FastMCP Routing & Telemetry, Evaluation Suite, and Agent Engine Deployment | Google ADK, `LlmAgent`, `VertexAiRagRetrieval`, `google_search`, `MCPToolset`, `AgentTool`, FastMCP, ADK Evaluation API, Vertex AI Agent Engine |
@@ -74,10 +74,10 @@ All components across all challenges are covered by end-to-end integration, unit
 - `tests/test_workflow.py`: Multi-turn research pipeline execution (Challenge 1).
 - `tests/test_rag_agent.py`: Pokédex RAG and Google Web Search dual-grounding agent routing (Challenge 2).
 - `tests/test_custom_mcp.py`: FastMCP custom server tool verification for weather and routing (Challenge 3).
-- `tests/test_gcs_mcp.py`: GCS Public Datasets FastMCP server tool verification (Challenge 3).
-- `tests/test_mcp_agent.py`: MCP agent declarations and sub-agent routing verification (Challenge 3).
+- `tests/test_mcp_agent.py`: MCP agent declarations, pre-built `mcp-server-git`, and sub-agent routing verification (Challenge 3).
 - `tests/test_multi_agent_mcp.py`: End-to-end multi-agent MCP tool execution and delegation with ADK `InMemoryRunner` (Challenge 3).
 - `tests/test_retry_handling.py`: Multi-tier retry, rate-limiting, and error recovery architecture (Challenge 3).
+- `tests/test_gcs_mcp.py`: Standalone GCS Public Datasets FastMCP server tool verification (Challenge 3 standalone server).
 - `tests/test_evaluation_baseline.py`: Unit and integration tests for Challenge 4 agent evaluation, policy lookup tools, and runner execution (Challenge 4).
 - `challenge-6-dept-of-snow/tests/test_mcp_servers.py`: FastMCP server verification for OSRM highway routing and ADS backend telemetry/dispatch (Challenge 6).
 - `challenge-6-dept-of-snow/tests/test_agent_architecture.py`: Multi-agent structure, tool delegation, and environment integration (Challenge 6).

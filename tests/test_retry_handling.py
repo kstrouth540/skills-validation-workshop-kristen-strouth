@@ -22,6 +22,7 @@ from challenge_3_mcp.agent import (
     MODEL_NAME,
     RETRY_OPTIONS,
     bigquery_data_agent,
+    git_repository_agent,
     root_agent,
     weather_and_routing_agent,
 )
@@ -40,6 +41,7 @@ def test_agent_retry_config_configuration():
     # Verify attachment to all agents
     assert root_agent.retry_config == AGENT_RETRY_CONFIG
     assert weather_and_routing_agent.retry_config == AGENT_RETRY_CONFIG
+    assert git_repository_agent.retry_config == AGENT_RETRY_CONFIG
     assert bigquery_data_agent.retry_config == AGENT_RETRY_CONFIG
 
 
@@ -53,8 +55,8 @@ def test_gemini_http_retry_options_configuration():
     assert RETRY_OPTIONS.jitter == 1.0
     assert set(RETRY_OPTIONS.http_status_codes) == {429, 500, 502, 503, 504}
 
-    # Verify model adapter on all three agents
-    for agent in [root_agent, weather_and_routing_agent, bigquery_data_agent]:
+    # Verify model adapter on all agents
+    for agent in [root_agent, weather_and_routing_agent, git_repository_agent]:
         assert isinstance(agent.model, Gemini)
         assert agent.model.model == MODEL_NAME
         assert agent.model.retry_options == RETRY_OPTIONS
@@ -68,6 +70,7 @@ def test_gemini_model_env_var_override():
         assert agent_module.MODEL_NAME == "gemini-2.5-pro"
         assert agent_module.root_agent.model.model == "gemini-2.5-pro"
         assert agent_module.weather_and_routing_agent.model.model == "gemini-2.5-pro"
+        assert agent_module.git_repository_agent.model.model == "gemini-2.5-pro"
         assert agent_module.bigquery_data_agent.model.model == "gemini-2.5-pro"
 
     # Restore default

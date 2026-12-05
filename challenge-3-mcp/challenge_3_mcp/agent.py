@@ -2,17 +2,14 @@
 
 Connects:
 1. weather_and_routing_agent: Local FastMCP server (mcp_server/server.py) over stdio.
-2. bigquery_data_agent: Google's managed BigQuery MCP server (https://bigquery.googleapis.com/mcp) via StreamableHTTP.
-3. root_agent: Master coordinator and router with sub_agents=[weather_and_routing_agent, bigquery_data_agent].
+2. git_repository_agent: Official pre-built Model Context Protocol server (mcp-server-git) over stdio.
+3. root_agent: Master coordinator and router with sub_agents=[weather_and_routing_agent, git_repository_agent].
 """
 
 import os
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
-
-import google.auth
-import google.auth.transport.requests
 
 from google.adk.agents import LlmAgent
 from google.adk.models import Gemini
@@ -22,7 +19,6 @@ from google.adk.tools.mcp_tool.mcp_toolset import (
     MCPToolset,
     StdioConnectionParams,
     StdioServerParameters,
-    StreamableHTTPConnectionParams,
 )
 
 # Load configuration from .env
@@ -30,7 +26,7 @@ env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT", "qwiklabs-gcp-01-50e3556b858f")
+PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT", "qwiklabs-gcp-03-7c7fe831ef70")
 
 # Client-side retries for 429 RESOURCE_EXHAUSTED (and transient 5xx), per
 # https://adk.dev/agents/models/google-gemini/ ("set retry options on the
@@ -58,25 +54,6 @@ AGENT_RETRY_CONFIG = RetryConfig(
     backoff_factor=2.0,
     jitter=1.0,
 )
-
-
-def _get_bigquery_headers() -> dict[str, str]:
-    """Generates authentication headers for Google's managed BigQuery MCP server."""
-    headers = {
-        "x-goog-user-project": PROJECT_ID,
-    }
-    try:
-        credentials, _ = google.auth.default(
-            scopes=["https://www.googleapis.com/auth/cloud-platform"]
-        )
-        if not credentials.valid:
-            credentials.refresh(google.auth.transport.requests.Request())
-        if credentials.token:
-            headers["Authorization"] = f"Bearer {credentials.token}"
-    except Exception:
-        # Fall back gracefully if credentials are not configured in local environment
-        pass
-    return headers
 
 
 # 1. Weather and Routing Agent (Local FastMCP Server via Stdio)
@@ -122,51 +99,62 @@ Your capabilities:
 )
 
 
-# 2. Google Cloud Public Data Agent (Google Cloud Storage FastMCP Server via Stdio)
-gcs_server_script = (
-    Path(__file__).resolve().parent.parent / "mcp_server" / "gcs_server.py"
-)
+# 2. Pre-Existing Third-Party MCP Server: Git Repository Agent (mcp-server-git)
+# Uses the official reference MCP server authored and distributed by the Model Context Protocol
+# organization (github.com/modelcontextprotocol/servers), completely pre-built and running over stdio.
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-google_public_data_toolset = MCPToolset(
+git_mcp_toolset = MCPToolset(
     connection_params=StdioConnectionParams(
         server_params=StdioServerParameters(
-            command=sys.executable,
-            args=[str(gcs_server_script)],
+            command="/Users/kristen.strouth/.local/bin/uv",
+            args=[
+                "run",
+                "--with",
+                "mcp-server-git",
+                "python",
+                "-m",
+                "mcp_server_git",
+                "--repository",
+                str(REPO_ROOT),
+            ],
         )
     ),
     tool_list_cache_ttl_seconds=300.0,
 )
 
-google_public_data_agent = LlmAgent(
-    name="google_public_data_agent",
+git_repository_agent = LlmAgent(
+    name="git_repository_agent",
     model=_model(),
     retry_config=AGENT_RETRY_CONFIG,
     description=(
-        "Specialized Google Cloud public dataset and storage analyst. Explores Google Cloud Storage "
-        "public repositories (e.g., NOAA NEXRAD weather radar archives, GOES atmospheric satellite imagery, "
-        "USGS Landsat data, and COVID-19 open data) over MCP."
+        "Specialized Git repository analyst. Utilizes an existing, pre-built third-party Model "
+        "Context Protocol (MCP) server (mcp-server-git by the Model Context Protocol organization) "
+        "to inspect git commit history, examine repository status, read commit diffs, and list branches."
     ),
-    instruction="""You are a Google Cloud Public Data specialist equipped with custom Model Context Protocol (MCP) tools.
+    instruction=f"""You are a Git repository specialist powered by the official pre-built Model Context Protocol server (mcp-server-git).
+
+Your default repository path is '{REPO_ROOT}'. Whenever calling tools that require a `repo_path` argument, use '{REPO_ROOT}' unless the user explicitly specifies another directory.
 
 Your capabilities:
-1. Discover Public Datasets (`list_public_datasets`):
-   - When asked what public datasets, satellite data, weather radar, or climate archives are available on Google Cloud, call `list_public_datasets()`.
-   - Summarize available categories (Weather & Radar, Atmospheric Science, Geospatial, Public Health, Genomics) with their GCS bucket locations.
-
-2. Inspect Public Buckets & Partitions (`inspect_public_bucket`):
-   - When asked to inspect a public storage bucket (such as `gcp-public-data-nexrad-l2` for NOAA weather radar, `gcp-public-data-goes-16`, or `covid19-open-data`), call `inspect_public_bucket(bucket_name, prefix, max_results)`.
-   - Provide clean summaries of available files, timestamps, and data volume.
-
-3. Detailed Dataset Metadata (`get_dataset_details`):
-   - When asked for details on a specific dataset key (e.g. `noaa_nexrad`, `noaa_goes`, `landsat`, `covid19_open_data`), call `get_dataset_details(dataset_key)`.
-   - Present the dataset category, bucket URI, sample search paths, and access instructions.
+1. Examine Repository Status (`git_status`):
+   - When asked about current repository status, untracked files, modified files, or working tree state, call `git_status(repo_path='{REPO_ROOT}')`.
+2. Inspect Commit History (`git_log`):
+   - When asked about recent commits, git history, or author updates, call `git_log(repo_path='{REPO_ROOT}', max_count=5)`.
+   - Provide clean summaries including commit hash, author, date, and commit message.
+3. Show Commit Details & Diffs (`git_show`, `git_diff`):
+   - When asked to inspect a specific revision or recent changes, call `git_show(repo_path='{REPO_ROOT}', revision='HEAD')` or `git_diff(repo_path='{REPO_ROOT}')`.
+4. Branch Management (`git_branch`):
+   - When asked to list branches or check current branch name, call `git_branch(repo_path='{REPO_ROOT}')`.
 """,
-    tools=[google_public_data_toolset],
+    tools=[git_mcp_toolset],
 )
 
-# Alias for backward compatibility if imported elsewhere
-bigquery_data_agent = google_public_data_agent
-bigquery_toolset = google_public_data_toolset
+# Aliases for backward compatibility if referenced elsewhere
+bigquery_data_agent = git_repository_agent
+bigquery_toolset = git_mcp_toolset
+google_public_data_agent = git_repository_agent
+google_public_data_toolset = git_mcp_toolset
 
 
 # 3. Root Coordinator and Router Agent
@@ -176,20 +164,20 @@ root_agent = LlmAgent(
     retry_config=AGENT_RETRY_CONFIG,
     description=(
         "Master coordinator and router agent. Dispatches queries to weather_and_routing_agent "
-        "for live US weather and driving routes, to google_public_data_agent for Google Cloud "
-        "public datasets and radar archives, or coordinates across both for multi-domain inquiries."
+        "for live US weather and driving routes, to git_repository_agent for repository status, "
+        "commit logs, and git analytics via the pre-built mcp-server-git, or coordinates across both."
     ),
     instruction="""You are the master coordinator for a multi-agent system powered by Model Context Protocol (MCP) tools.
 
 You have access to two specialized sub-agents:
-1. `weather_and_routing_agent`: Handles live US weather forecasts (NWS) and driving routes/travel times (OSRM).
-2. `google_public_data_agent`: Handles Google Cloud public storage datasets, NOAA NEXRAD weather radar archives, satellite imagery, and climate data.
+1. `weather_and_routing_agent`: Handles live US weather forecasts (NWS) and driving routes/travel times (OSRM) via a custom FastMCP server.
+2. `git_repository_agent`: Handles Git commit history, repository status, commit diffs, and branch inspection via the pre-built, third-party mcp-server-git.
 
 Routing Guidelines:
 - Route current weather forecasts, atmospheric conditions, and driving/travel route queries to `weather_and_routing_agent`.
-- Route Google Cloud public datasets, GCS bucket exploration, NOAA radar archives, satellite collections, and scientific data queries to `google_public_data_agent`.
-- Coordinate across both sub-agents for multi-part requests (for example, comparing live forecast conditions with historical NOAA radar archives in Google Cloud Storage).
+- Route git history, recent commits, repository status, code branch info, and commit details to `git_repository_agent`.
+- Coordinate across both sub-agents for multi-part requests (for example, reporting the latest git commit and checking the local weather forecast).
 - Synthesize findings from sub-agents into a unified, polished final response.
 """,
-    sub_agents=[weather_and_routing_agent, google_public_data_agent],
+    sub_agents=[weather_and_routing_agent, git_repository_agent],
 )

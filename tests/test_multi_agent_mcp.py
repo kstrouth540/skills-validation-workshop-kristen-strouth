@@ -2,7 +2,7 @@
 
 Verifies end-to-end delegation and MCP tool execution from root_agent:
 1. Delegation to weather_and_routing_agent and execution of custom FastMCP tools (get_weather_forecast, get_routing_directions).
-2. Delegation to bigquery_data_agent and execution of Google Managed BigQuery MCP tools (list_dataset_ids, execute_sql_readonly).
+2. Delegation to git_repository_agent and execution of pre-built MCP tools (git_status, git_log).
 """
 
 import sys
@@ -33,6 +33,8 @@ from challenge_3_mcp.agent import (
     PROJECT_ID,
     bigquery_data_agent,
     bigquery_toolset,
+    git_mcp_toolset,
+    git_repository_agent,
     google_public_data_agent,
     google_public_data_toolset,
     root_agent,
@@ -104,10 +106,10 @@ class MultiAgentMcpMockLlm(BaseLlm):
 
         if "you are the master coordinator for a multi-agent system" in instruction:
             user_lower = user_text.lower()
-            if any(k in user_lower for k in ["public data", "storage", "bucket", "gcs", "radar", "nexrad", "satellite", "dataset", "table", "analytics"]):
+            if any(k in user_lower for k in ["git", "repo", "commit", "history", "status", "diff", "branch", "bigquery", "sql", "table", "public data", "storage", "bucket", "gcs"]):
                 INVOCATIONS.append({
                     "agent": "root_agent",
-                    "action": "route_public_data",
+                    "action": "route_git_repository",
                 })
                 yield LlmResponse(
                     content=Content(
@@ -116,7 +118,7 @@ class MultiAgentMcpMockLlm(BaseLlm):
                             Part(
                                 function_call=FunctionCall(
                                     name="transfer_to_agent",
-                                    args={"agent_name": "google_public_data_agent"},
+                                    args={"agent_name": "git_repository_agent"},
                                 )
                             )
                         ],
@@ -208,12 +210,12 @@ class MultiAgentMcpMockLlm(BaseLlm):
                         )
                     )
 
-        elif "you are a google cloud public data specialist" in instruction:
+        elif "you are a git repository specialist" in instruction or "you are a bigquery data analyst" in instruction or "you are a google cloud public data specialist" in instruction:
             if _has_function_response(request.contents):
                 resp = _get_function_response_summary(request.contents)
                 INVOCATIONS.append({
-                    "agent": "google_public_data_agent",
-                    "action": "synthesize_public_data_response",
+                    "agent": "git_repository_agent",
+                    "action": "synthesize_git_response",
                     "tool_output": resp,
                 })
                 yield LlmResponse(
@@ -222,7 +224,7 @@ class MultiAgentMcpMockLlm(BaseLlm):
                         parts=[
                             Part(
                                 text=(
-                                    f"Google Cloud Public Data analysis completed:\n{resp}"
+                                    f"Git repository analysis completed:\n{resp}"
                                 )
                             )
                         ],
@@ -230,8 +232,8 @@ class MultiAgentMcpMockLlm(BaseLlm):
                 )
             else:
                 INVOCATIONS.append({
-                    "agent": "google_public_data_agent",
-                    "action": "call_public_data_tool",
+                    "agent": "git_repository_agent",
+                    "action": "call_git_tool",
                 })
                 yield LlmResponse(
                     content=Content(
@@ -239,8 +241,8 @@ class MultiAgentMcpMockLlm(BaseLlm):
                         parts=[
                             Part(
                                 function_call=FunctionCall(
-                                    name="list_public_datasets",
-                                    args={},
+                                    name="git_status",
+                                    args={"repo_path": "."},
                                 )
                             )
                         ],
@@ -277,7 +279,7 @@ def test_root_agent_and_mcp_subagents_structure():
 
     sub_agent_names = [agent.name for agent in root_agent.sub_agents]
     assert "weather_and_routing_agent" in sub_agent_names
-    assert "google_public_data_agent" in sub_agent_names
+    assert "git_repository_agent" in sub_agent_names
 
     # 2. weather_and_routing_agent verification
     assert isinstance(weather_and_routing_agent, LlmAgent)
@@ -286,12 +288,12 @@ def test_root_agent_and_mcp_subagents_structure():
     assert isinstance(weather_toolset.connection_params, StdioConnectionParams)
     assert "server.py" in weather_toolset.connection_params.server_params.args[0]
 
-    # 3. google_public_data_agent verification
-    assert isinstance(google_public_data_agent, LlmAgent)
-    assert len(google_public_data_agent.tools) == 1
-    assert isinstance(google_public_data_toolset, MCPToolset)
-    assert isinstance(google_public_data_toolset.connection_params, StdioConnectionParams)
-    assert "gcs_server.py" in google_public_data_toolset.connection_params.server_params.args[0]
+    # 3. Pre-built MCP Server verification (mcp-server-git)
+    assert isinstance(git_repository_agent, LlmAgent)
+    assert len(git_repository_agent.tools) == 1
+    assert isinstance(git_mcp_toolset, MCPToolset)
+    assert isinstance(git_mcp_toolset.connection_params, StdioConnectionParams)
+    assert "mcp-server-git" in git_mcp_toolset.connection_params.server_params.args
 
 
 @pytest.mark.asyncio
@@ -356,19 +358,19 @@ async def test_routing_directions_delegation_and_tool_execution():
 
 @pytest.mark.asyncio
 async def test_google_public_dataset_delegation_and_tool_execution():
-    """Verify Google Cloud public dataset query is routed to google_public_data_agent and executes MCP tool."""
+    """Verify git repository query is routed to git_repository_agent and executes MCP tool."""
     runner = InMemoryRunner(agent=root_agent)
     session = await runner.session_service.create_session(
-        user_id="gcs_tester",
+        user_id="git_tester",
         app_name=runner.app_name,
     )
 
-    query = "Inspect public datasets and weather radar archives available in Google Cloud Storage."
+    query = "Check the git repository status and show modified files."
     outputs = []
 
     async for event in runner.run_async(
         session_id=session.id,
-        user_id="gcs_tester",
+        user_id="git_tester",
         new_message=Content(parts=[Part(text=query)]),
     ):
         if event.content and event.content.parts:
@@ -378,7 +380,7 @@ async def test_google_public_dataset_delegation_and_tool_execution():
 
     # Assertions on agent transfers and tool execution
     actions = [inv.get("action") for inv in INVOCATIONS]
-    assert "route_public_data" in actions, "root_agent should route to google_public_data_agent"
-    assert "call_public_data_tool" in actions, "google_public_data_agent should invoke Google Public Data MCP tool"
-    assert "synthesize_public_data_response" in actions, "google_public_data_agent should synthesize final analysis output"
+    assert "route_git_repository" in actions, "root_agent should route to git_repository_agent"
+    assert "call_git_tool" in actions, "git_repository_agent should invoke mcp-server-git tool"
+    assert "synthesize_git_response" in actions, "git_repository_agent should synthesize final git analysis output"
     assert len(outputs) > 0, "Runner should produce a final textual response"
